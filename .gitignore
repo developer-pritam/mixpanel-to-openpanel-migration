@@ -1,0 +1,7 @@
+.env
+checkpoint.json
+status.json
+node_modules/
+temp/
+*.log
+PAUSE

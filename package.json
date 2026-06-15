@@ -1,0 +1,24 @@
+{
+  "name": "mixpanel-openpanel-migration",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "migrate": "node --max-old-space-size=8192 --import tsx/esm src/migrate.ts",
+    "profiles": "node --import tsx/esm src/migrate.ts --profiles-only",
+    "dashboard": "node --import tsx/esm src/server.ts",
+    "start": "node --max-old-space-size=8192 --import tsx/esm src/migrate.ts",
+    "vitals": "node --import tsx/esm src/vitals-server.ts"
+  },
+  "dependencies": {
+    "@clickhouse/client": "^1.4.0",
+    "dotenv": "^16.4.5",
+    "uuid": "^14.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@types/uuid": "^11.0.0",
+    "tsx": "^4.15.0",
+    "typescript": "^5.4.5"
+  }
+}

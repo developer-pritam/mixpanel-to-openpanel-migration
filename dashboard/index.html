@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mixpanel → OpenPanel Migration</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #242837;
+    --border: #2e3248;
+    --accent: #6366f1;
+    --accent2: #818cf8;
+    --green: #22c55e;
+    --yellow: #eab308;
+    --red: #ef4444;
+    --text: #e2e8f0;
+    --muted: #64748b;
+    --font: 'Inter', system-ui, -apple-system, sans-serif;
+    --mono: 'JetBrains Mono', 'Fira Code', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; line-height: 1.5; }
+
+  /* Layout */
+  .app { display: grid; grid-template-rows: 60px 1fr; min-height: 100vh; }
+  .header { background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; gap: 16px; }
+  .header h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.02em; }
+  .header h1 span { color: var(--accent2); }
+  .main { display: grid; grid-template-columns: 1fr 360px; gap: 0; overflow: hidden; }
+  .left { padding: 20px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
+  .right { border-left: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+
+  /* Cards */
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .card-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 12px; }
+
+  /* Status pill */
+  .status-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+  .status-pill .dot { width: 7px; height: 7px; border-radius: 50%; }
+  .pill-running { background: rgba(99,102,241,0.15); color: var(--accent2); }
+  .pill-running .dot { background: var(--accent); animation: pulse 1.5s infinite; }
+  .pill-paused { background: rgba(234,179,8,0.15); color: var(--yellow); }
+  .pill-paused .dot { background: var(--yellow); }
+  .pill-done { background: rgba(34,197,94,0.15); color: var(--green); }
+  .pill-done .dot { background: var(--green); }
+  .pill-idle { background: var(--surface2); color: var(--muted); }
+  .pill-idle .dot { background: var(--muted); }
+  .pill-error { background: rgba(239,68,68,0.15); color: var(--red); }
+  .pill-error .dot { background: var(--red); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  /* Big stat row */
+  .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .stat-label { font-size: 11px; color: var(--muted); font-weight: 500; margin-bottom: 6px; }
+  .stat-value { font-size: 22px; font-weight: 700; letter-spacing: -0.03em; }
+  .stat-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  /* Progress bar */
+  .progress-wrap { position: relative; height: 20px; background: var(--surface2); border-radius: 10px; overflow: hidden; }
+  .progress-fill { height: 100%; border-radius: 10px; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width 1s ease; }
+  .progress-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; }
+
+  /* Disk gauge */
+  .disk-gauge { position: relative; height: 20px; background: var(--surface2); border-radius: 10px; overflow: visible; margin-top: 8px; }
+  .disk-fill { height: 100%; border-radius: 10px; transition: width 1s ease; }
+  .disk-fill.ok { background: linear-gradient(90deg, #1d4ed8, #3b82f6); }
+  .disk-fill.warn { background: linear-gradient(90deg, #b45309, #eab308); }
+  .disk-fill.danger { background: linear-gradient(90deg, #991b1b, #ef4444); }
+  .disk-threshold { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--red); border-radius: 2px; }
+  .disk-threshold::after { content: 'pause'; position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 9px; color: var(--red); white-space: nowrap; font-weight: 600; }
+
+  /* Phase tracker */
+  .phases { display: flex; align-items: center; gap: 0; }
+  .phase-item { display: flex; align-items: center; gap: 6px; }
+  .phase-dot { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex-shrink: 0; border: 2px solid var(--border); }
+  .phase-dot.done { background: var(--green); border-color: var(--green); color: #fff; }
+  .phase-dot.active { background: var(--accent); border-color: var(--accent); color: #fff; animation: pulse 1.5s infinite; }
+  .phase-dot.pending { background: var(--surface2); color: var(--muted); }
+  .phase-label { font-size: 12px; font-weight: 500; }
+  .phase-connector { flex: 1; height: 2px; background: var(--border); min-width: 20px; max-width: 60px; }
+  .phase-connector.done { background: var(--green); }
+
+  /* Months table */
+  .month-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .month-table th { text-align: left; padding: 6px 8px; color: var(--muted); font-weight: 500; font-size: 11px; border-bottom: 1px solid var(--border); }
+  .month-table td { padding: 6px 8px; border-bottom: 1px solid rgba(46,50,72,0.5); }
+  .month-table tr:last-child td { border-bottom: none; }
+  .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 20px; font-size: 10px; font-weight: 600; }
+  .badge-done { background: rgba(34,197,94,0.15); color: var(--green); }
+  .badge-progress { background: rgba(99,102,241,0.15); color: var(--accent2); }
+  .badge-pending { background: var(--surface2); color: var(--muted); }
+  .badge-failed { background: rgba(239,68,68,0.15); color: var(--red); }
+  .badge-skipped { background: var(--surface2); color: var(--muted); }
+
+  /* Log panel */
+  .log-panel { flex: 1; overflow-y: auto; padding: 12px; font-family: var(--mono); font-size: 11px; line-height: 1.7; }
+  .log-panel .log-hdr { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); padding-bottom: 8px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
+  .log-line { display: flex; gap: 8px; padding: 1px 0; }
+  .log-ts { color: var(--muted); flex-shrink: 0; }
+  .log-msg { color: var(--text); }
+  .log-line.warn .log-msg { color: var(--yellow); }
+  .log-line.error .log-msg { color: var(--red); }
+
+  /* Controls */
+  .controls { padding: 12px 16px; border-top: 1px solid var(--border); display: flex; gap: 8px; align-items: center; }
+  .btn { padding: 7px 16px; border-radius: 7px; border: none; cursor: pointer; font-size: 12px; font-weight: 600; transition: opacity 0.15s; }
+  .btn:active { opacity: 0.7; }
+  .btn-pause { background: rgba(234,179,8,0.15); color: var(--yellow); border: 1px solid rgba(234,179,8,0.3); }
+  .btn-resume { background: rgba(99,102,241,0.15); color: var(--accent2); border: 1px solid rgba(99,102,241,0.3); }
+  .btn-disabled { opacity: 0.4; cursor: not-allowed; }
+  .ctrl-note { font-size: 11px; color: var(--muted); }
+
+  /* ETA / time */
+  .time-info { display: flex; gap: 16px; font-size: 12px; color: var(--muted); }
+  .time-info strong { color: var(--text); }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* Month search */
+  .month-filter { width: 100%; padding: 6px 10px; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: 12px; margin-bottom: 10px; outline: none; }
+  .month-filter:focus { border-color: var(--accent); }
+
+  .scroll-table { max-height: 360px; overflow-y: auto; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Header -->
+  <header class="header">
+    <h1>Mixpanel → <span>OpenPanel</span> Migration</h1>
+    <div style="display:flex;align-items:center;gap:12px;">
+      <div id="status-pill" class="status-pill pill-idle"><span class="dot"></span><span id="status-text">Connecting…</span></div>
+      <div class="time-info">
+        <div>Elapsed: <strong id="elapsed">—</strong></div>
+        <div>ETA: <strong id="eta">—</strong></div>
+      </div>
+    </div>
+    <div style="font-size:11px;color:var(--muted);">Auto-refreshes every 3s</div>
+  </header>
+
+  <div class="main">
+    <!-- Left column -->
+    <div class="left">
+
+      <!-- Stats row -->
+      <div class="stats-row">
+        <div class="stat">
+          <div class="stat-label">Events Inserted</div>
+          <div class="stat-value" id="stat-events">—</div>
+          <div class="stat-sub" id="stat-events-pct">of ~800M estimated</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Speed</div>
+          <div class="stat-value" id="stat-speed">—</div>
+          <div class="stat-sub" id="stat-speed-hr">events / hour</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Profiles Imported</div>
+          <div class="stat-value" id="stat-profiles">—</div>
+          <div class="stat-sub">from Mixpanel People</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Months Done</div>
+          <div class="stat-value" id="stat-months">—</div>
+          <div class="stat-sub" id="stat-months-sub">of total</div>
+        </div>
+      </div>
+
+      <!-- Overall progress -->
+      <div class="card">
+        <div class="card-title">Overall Progress</div>
+        <div class="progress-wrap">
+          <div class="progress-fill" id="overall-fill" style="width:0%"></div>
+          <div class="progress-label" id="overall-pct">0%</div>
+        </div>
+        <div style="margin-top:8px;display:flex;justify-content:space-between;font-size:11px;color:var(--muted);">
+          <span id="overall-left"></span>
+          <span id="overall-right"></span>
+        </div>
+      </div>
+
+      <!-- Disk usage -->
+      <div class="card">
+        <div class="card-title">Disk Usage</div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px;">
+          <span id="disk-label">—</span>
+          <span style="color:var(--muted);font-size:11px;" id="disk-threshold-label">Pause at —GB free</span>
+        </div>
+        <div class="disk-gauge">
+          <div class="disk-fill ok" id="disk-fill" style="width:0%"></div>
+          <div class="disk-threshold" id="disk-threshold-line" style="left:80%"></div>
+        </div>
+        <div style="margin-top:6px;font-size:11px;color:var(--muted);" id="disk-note"></div>
+      </div>
+
+      <!-- Phase tracker -->
+      <div class="card">
+        <div class="card-title">Phase</div>
+        <div class="phases">
+          <div class="phase-item">
+            <div class="phase-dot" id="phase-profiles">P</div>
+            <div class="phase-label">Profiles</div>
+          </div>
+          <div class="phase-connector" id="conn-1"></div>
+          <div class="phase-item">
+            <div class="phase-dot" id="phase-events">E</div>
+            <div class="phase-label">Events</div>
+          </div>
+          <div class="phase-connector" id="conn-2"></div>
+          <div class="phase-item">
+            <div class="phase-dot" id="phase-done">✓</div>
+            <div class="phase-label">Done</div>
+          </div>
+        </div>
+        <div style="margin-top:10px;font-size:12px;color:var(--muted);">
+          Current: <strong id="current-month" style="color:var(--text);">—</strong>
+        </div>
+      </div>
+
+      <!-- Monthly breakdown -->
+      <div class="card">
+        <div class="card-title">Monthly Breakdown <span id="month-counts" style="font-weight:400;color:var(--muted);"></span></div>
+        <input class="month-filter" id="month-filter" type="text" placeholder="Filter months…" oninput="filterMonths()">
+        <div class="scroll-table">
+          <table class="month-table">
+            <thead>
+              <tr>
+                <th>Month</th>
+                <th>Status</th>
+                <th>Events</th>
+                <th>Sessions</th>
+                <th>Completed</th>
+              </tr>
+            </thead>
+            <tbody id="month-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Right column: log -->
+    <div class="right">
+      <div class="log-panel" id="log-panel">
+        <div class="log-hdr">Live Log</div>
+        <div id="log-lines"></div>
+      </div>
+      <div class="controls">
+        <button class="btn btn-pause" id="btn-pause" onclick="doPause()">⏸ Pause</button>
+        <button class="btn btn-resume" id="btn-resume" onclick="doResume()">▶ Resume</button>
+        <span class="ctrl-note" id="ctrl-note"></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let _status = null;
+  let _prevLogs = [];
+  let _allMonths = [];
+  let _autoScroll = true;
+
+  const logEl = document.getElementById('log-panel');
+  logEl.addEventListener('scroll', () => {
+    _autoScroll = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 40;
+  });
+
+  function fmt(n) {
+    if (n === null || n === undefined || isNaN(n)) return '—';
+    if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+    if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+    return String(n);
+  }
+
+  function fmtDuration(seconds) {
+    if (!seconds) return '—';
+    const d = Math.floor(seconds / 86400);
+    const h = Math.floor((seconds % 86400) / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = seconds % 60;
+    if (d > 0) return `${d}d ${h}h ${m}m`;
+    if (h > 0) return `${h}h ${m}m`;
+    if (m > 0) return `${m}m ${s}s`;
+    return `${s}s`;
+  }
+
+  function fmtETA(isoStr) {
+    if (!isoStr) return '—';
+    const d = new Date(isoStr);
+    const diff = d - Date.now();
+    if (diff < 0) return 'Soon';
+    return fmtDuration(Math.floor(diff / 1000));
+  }
+
+  function setPill(phase, pauseReason) {
+    const pill = document.getElementById('status-pill');
+    const txt = document.getElementById('status-text');
+    pill.className = 'status-pill';
+    if (phase === 'paused') {
+      pill.classList.add('pill-paused');
+      txt.textContent = pauseReason ? `Paused: ${pauseReason}` : 'Paused';
+    } else if (phase === 'done') {
+      pill.classList.add('pill-done');
+      txt.textContent = 'Done ✓';
+    } else if (phase === 'error') {
+      pill.classList.add('pill-error');
+      txt.textContent = 'Error';
+    } else if (phase === 'idle') {
+      pill.classList.add('pill-idle');
+      txt.textContent = 'Idle';
+    } else {
+      pill.classList.add('pill-running');
+      txt.textContent = phase === 'profiles' ? 'Importing Profiles' : phase === 'events' ? 'Importing Events' : 'Running';
+    }
+  }
+
+  function updatePhases(phase) {
+    const pProfiles = document.getElementById('phase-profiles');
+    const pEvents = document.getElementById('phase-events');
+    const pDone = document.getElementById('phase-done');
+    const c1 = document.getElementById('conn-1');
+    const c2 = document.getElementById('conn-2');
+    pProfiles.className = 'phase-dot';
+    pEvents.className = 'phase-dot';
+    pDone.className = 'phase-dot';
+    c1.className = 'phase-connector';
+    c2.className = 'phase-connector';
+
+    if (phase === 'profiles') { pProfiles.classList.add('active'); }
+    else if (phase === 'events' || phase === 'paused') {
+      pProfiles.classList.add('done'); c1.classList.add('done');
+      pEvents.classList.add(phase === 'events' ? 'active' : 'pending');
+    } else if (phase === 'done') {
+      pProfiles.classList.add('done'); c1.classList.add('done');
+      pEvents.classList.add('done'); c2.classList.add('done');
+      pDone.classList.add('done');
+    } else {
+      pProfiles.classList.add('pending'); pEvents.classList.add('pending'); pDone.classList.add('pending');
+    }
+  }
+
+  function updateDisk(s) {
+    const fill = document.getElementById('disk-fill');
+    const label = document.getElementById('disk-label');
+    const note = document.getElementById('disk-note');
+    const thresh = document.getElementById('disk-threshold-line');
+    const threshLabel = document.getElementById('disk-threshold-label');
+
+    const usedPct = s.diskTotalGB > 0 ? Math.round((s.diskUsedGB / s.diskTotalGB) * 100) : 0;
+    fill.style.width = usedPct + '%';
+    label.textContent = `${s.diskUsedGB} GB used / ${s.diskTotalGB} GB total (${s.diskFreeGB} GB free)`;
+
+    const threshPct = s.diskTotalGB > 0
+      ? Math.round(((s.diskTotalGB - s.diskPauseThresholdGB) / s.diskTotalGB) * 100)
+      : 80;
+    thresh.style.left = threshPct + '%';
+    threshLabel.textContent = `Auto-pause at ${s.diskPauseThresholdGB} GB free`;
+
+    fill.className = 'disk-fill';
+    if (s.diskFreeGB < s.diskPauseThresholdGB) {
+      fill.classList.add('danger');
+      note.textContent = `⚠ Disk critically low! Migration paused. Expand disk to resume.`;
+      note.style.color = 'var(--red)';
+    } else if (s.diskFreeGB < s.diskPauseThresholdGB + 30) {
+      fill.classList.add('warn');
+      note.textContent = `Disk approaching threshold. Consider expanding soon.`;
+      note.style.color = 'var(--yellow)';
+    } else {
+      fill.classList.add('ok');
+      note.textContent = '';
+    }
+  }
+
+  function renderMonths(months) {
+    _allMonths = Object.entries(months).sort((a, b) => b[0].localeCompare(a[0]));
+    renderFilteredMonths();
+  }
+
+  function renderFilteredMonths() {
+    const filter = document.getElementById('month-filter').value.toLowerCase();
+    const tbody = document.getElementById('month-tbody');
+    const rows = _allMonths.filter(([k]) => !filter || k.includes(filter));
+    tbody.innerHTML = rows.map(([month, rec]) => {
+      const badgeMap = {
+        done: '<span class="badge badge-done">✓ done</span>',
+        in_progress: '<span class="badge badge-progress">↻ running</span>',
+        pending: '<span class="badge badge-pending">pending</span>',
+        failed: '<span class="badge badge-failed">✗ failed</span>',
+      };
+      const badge = badgeMap[rec.status] || '<span class="badge badge-skipped">—</span>';
+      const completedAt = rec.completedAt
+        ? new Date(rec.completedAt).toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' })
+        : '—';
+      return `<tr>
+        <td style="font-family:var(--mono);font-size:12px;">${month}</td>
+        <td>${badge}</td>
+        <td style="font-family:var(--mono);">${rec.eventsInserted ? fmt(rec.eventsInserted) : '—'}</td>
+        <td style="font-family:var(--mono);">${rec.sessionsInserted ? fmt(rec.sessionsInserted) : '—'}</td>
+        <td style="color:var(--muted)">${completedAt}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  window.filterMonths = renderFilteredMonths;
+
+  function renderLogs(logs) {
+    if (!logs || logs.length === 0) return;
+    // Only render new lines
+    const newLogs = logs.slice(_prevLogs.length);
+    if (newLogs.length === 0) return;
+    _prevLogs = logs;
+
+    const container = document.getElementById('log-lines');
+    for (const entry of newLogs) {
+      const div = document.createElement('div');
+      div.className = 'log-line' + (entry.level !== 'info' ? ` ${entry.level}` : '');
+      const time = new Date(entry.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      div.innerHTML = `<span class="log-ts">${time}</span><span class="log-msg">${entry.msg.replace(/</g,'&lt;').replace(/>/g,'&gt;')}</span>`;
+      container.appendChild(div);
+    }
+
+    // Keep last 200 log lines in DOM
+    while (container.children.length > 200) container.removeChild(container.firstChild);
+
+    if (_autoScroll) logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function update(s) {
+    _status = s;
+
+    // Status pill
+    setPill(s.phase, s.pauseReason);
+
+    // Time
+    document.getElementById('elapsed').textContent = fmtDuration(s.elapsedSeconds);
+    document.getElementById('eta').textContent = fmtETA(s.etaISO);
+
+    // Stats
+    document.getElementById('stat-events').textContent = fmt(s.eventsInserted);
+    const pct = s.eventsEstimatedTotal > 0 ? ((s.eventsInserted / s.eventsEstimatedTotal) * 100).toFixed(2) : '0.00';
+    document.getElementById('stat-events-pct').textContent = `${pct}% of ~${fmt(s.eventsEstimatedTotal)}`;
+    document.getElementById('stat-speed').textContent = fmt(s.eventsPerSec) + '/s';
+    document.getElementById('stat-speed-hr').textContent = fmt(s.eventsPerHour) + ' / hour';
+    document.getElementById('stat-profiles').textContent = fmt(s.profilesInserted);
+    document.getElementById('stat-months').textContent = `${s.monthsComplete} / ${s.monthsTotal}`;
+    document.getElementById('stat-months-sub').textContent = s.monthsFailed > 0 ? `${s.monthsFailed} failed` : 'months processed';
+
+    // Overall progress
+    const fillPct = Math.min(100, parseFloat(pct));
+    document.getElementById('overall-fill').style.width = fillPct + '%';
+    document.getElementById('overall-pct').textContent = pct + '%';
+    document.getElementById('overall-left').textContent = fmt(s.eventsInserted) + ' events';
+    document.getElementById('overall-right').textContent = `~${fmt(s.eventsEstimatedTotal - s.eventsInserted)} remaining`;
+
+    // Disk
+    updateDisk(s);
+
+    // Phases
+    updatePhases(s.phase);
+    document.getElementById('current-month').textContent = s.currentMonth || '—';
+
+    // Month table
+    if (s.months) renderMonths(s.months);
+
+    // Month counts
+    document.getElementById('month-counts').textContent =
+      `(${s.monthsComplete} done, ${s.monthsTotal - s.monthsComplete - s.monthsFailed} pending, ${s.monthsFailed} failed)`;
+
+    // Controls
+    const isPaused = s.phase === 'paused';
+    const isDone = s.phase === 'done';
+    document.getElementById('btn-pause').className = 'btn btn-pause' + (isPaused || isDone ? ' btn-disabled' : '');
+    document.getElementById('btn-resume').className = 'btn btn-resume' + (!isPaused ? ' btn-disabled' : '');
+    document.getElementById('ctrl-note').textContent = isPaused
+      ? 'Migration is paused. Click Resume or expand disk.'
+      : isDone ? 'Migration complete!' : '';
+
+    // Logs
+    renderLogs(s.recentLogs);
+  }
+
+  async function fetchStatus() {
+    try {
+      const res = await fetch('/api/status');
+      const data = await res.json();
+      // Attach months from checkpoint into status (server passes them via status.json)
+      update(data);
+    } catch {
+      // silently retry
+    }
+  }
+
+  async function doPause() {
+    if (_status?.phase === 'paused' || _status?.phase === 'done') return;
+    await fetch('/api/pause', { method: 'POST' });
+    document.getElementById('ctrl-note').textContent = 'Pause signal sent…';
+  }
+
+  async function doResume() {
+    if (_status?.phase !== 'paused') return;
+    await fetch('/api/resume', { method: 'POST' });
+    document.getElementById('ctrl-note').textContent = 'Resume signal sent — script will pick up within 60s.';
+  }
+
+  // Poll every 3 seconds
+  fetchStatus();
+  setInterval(fetchStatus, 3000);
+</script>
+</body>
+</html>

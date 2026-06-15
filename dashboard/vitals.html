@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Server Vitals</title>
+<style>
+  :root {
+    --bg: #0b0d14;
+    --surface: #13161f;
+    --surface2: #1c202e;
+    --border: #252940;
+    --accent: #6366f1;
+    --accent2: #818cf8;
+    --green: #22c55e;
+    --yellow: #eab308;
+    --red: #ef4444;
+    --blue: #3b82f6;
+    --cyan: #06b6d4;
+    --text: #e2e8f0;
+    --muted: #4b5675;
+    --font: system-ui, -apple-system, sans-serif;
+    --mono: 'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; line-height: 1.5; min-height: 100vh; }
+
+  /* Header */
+  .header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 24px; height: 54px; display: flex; align-items: center; justify-content: space-between; }
+  .header h1 { font-size: 15px; font-weight: 600; letter-spacing: -0.02em; }
+  .header-right { display: flex; align-items: center; gap: 16px; font-size: 12px; color: var(--muted); }
+  .uptime-badge { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; font-family: var(--mono); font-size: 11px; }
+
+  /* Grid layout */
+  .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; padding: 16px; }
+  .grid-wide { grid-column: span 3; }
+  .grid-half { grid-column: span 2; }
+
+  /* Cards */
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .card-title { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin-bottom: 12px; }
+
+  /* Gauge */
+  .gauge-wrap { position: relative; width: 110px; height: 110px; margin: 0 auto 8px; }
+  .gauge-svg { transform: rotate(-90deg); }
+  .gauge-bg { fill: none; stroke: var(--surface2); stroke-width: 8; }
+  .gauge-fill { fill: none; stroke-width: 8; stroke-linecap: round; transition: stroke-dashoffset 0.8s ease, stroke 0.4s ease; }
+  .gauge-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .gauge-pct { font-size: 22px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; }
+  .gauge-label { font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+  /* Bar */
+  .bar-wrap { margin-bottom: 10px; }
+  .bar-label { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 11px; }
+  .bar-label span:last-child { color: var(--muted); font-family: var(--mono); }
+  .bar-track { height: 6px; background: var(--surface2); border-radius: 3px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 3px; transition: width 0.8s ease; }
+  .bar-fill.green { background: var(--green); }
+  .bar-fill.yellow { background: var(--yellow); }
+  .bar-fill.red { background: var(--red); }
+  .bar-fill.blue { background: var(--blue); }
+  .bar-fill.accent { background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+
+  /* Stat rows */
+  .stat-row { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid rgba(37,41,64,0.5); font-size: 12px; }
+  .stat-row:last-child { border-bottom: none; }
+  .stat-val { font-family: var(--mono); font-weight: 600; }
+  .stat-key { color: var(--muted); }
+
+  /* Network */
+  .net-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .net-card { background: var(--surface2); border-radius: 8px; padding: 10px 12px; }
+  .net-label { font-size: 10px; color: var(--muted); margin-bottom: 4px; }
+  .net-val { font-size: 18px; font-weight: 700; font-family: var(--mono); letter-spacing: -0.02em; }
+  .net-unit { font-size: 11px; color: var(--muted); font-weight: 400; }
+
+  /* Docker table */
+  .docker-table { width: 100%; border-collapse: collapse; }
+  .docker-table th { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); padding: 5px 8px; text-align: left; border-bottom: 1px solid var(--border); }
+  .docker-table td { padding: 7px 8px; border-bottom: 1px solid rgba(37,41,64,0.4); font-size: 12px; }
+  .docker-table tr:last-child td { border-bottom: none; }
+  .docker-table tr:hover td { background: var(--surface2); }
+  .ct-name { font-family: var(--mono); font-size: 11px; }
+  .ct-image { color: var(--muted); font-size: 11px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* State badges */
+  .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 20px; font-size: 10px; font-weight: 600; }
+  .badge::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+  .badge-running { background: rgba(34,197,94,0.1); color: var(--green); }
+  .badge-exited { background: rgba(239,68,68,0.1); color: var(--red); }
+  .badge-paused { background: rgba(234,179,8,0.1); color: var(--yellow); }
+  .badge-created { background: var(--surface2); color: var(--muted); }
+
+  /* Migration section */
+  .migration-grid { display: grid; grid-template-columns: 1fr 300px; gap: 12px; }
+  .script-controls { display: flex; flex-direction: column; gap: 8px; }
+  .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { padding: 8px 16px; border-radius: 8px; border: none; cursor: pointer; font-size: 12px; font-weight: 600; font-family: var(--font); transition: opacity 0.15s, transform 0.1s; }
+  .btn:hover { opacity: 0.85; }
+  .btn:active { transform: scale(0.97); }
+  .btn:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
+  .btn-migrate { background: var(--accent); color: #fff; }
+  .btn-profiles { background: var(--cyan); color: #000; }
+  .btn-pause { background: rgba(234,179,8,0.15); color: var(--yellow); border: 1px solid rgba(234,179,8,0.3); }
+  .btn-resume { background: rgba(99,102,241,0.15); color: var(--accent2); border: 1px solid rgba(99,102,241,0.3); }
+  .btn-stop { background: rgba(239,68,68,0.15); color: var(--red); border: 1px solid rgba(239,68,68,0.3); }
+
+  .process-status { font-size: 11px; color: var(--muted); }
+  .process-status strong { color: var(--text); }
+
+  /* Migration progress mini */
+  .mig-stat { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+  .mig-stat-label { font-size: 11px; color: var(--muted); }
+  .mig-stat-val { font-family: var(--mono); font-size: 12px; font-weight: 600; }
+
+  /* Log panel */
+  .log-panel { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; height: 240px; overflow-y: auto; padding: 10px 12px; font-family: var(--mono); font-size: 11px; line-height: 1.7; }
+  .log-line { display: flex; gap: 8px; }
+  .log-ts { color: var(--muted); flex-shrink: 0; }
+  .log-msg { color: #94a3b8; word-break: break-all; }
+  .log-msg.warn { color: var(--yellow); }
+  .log-msg.err { color: var(--red); }
+
+  /* Load */
+  .load-pills { display: flex; gap: 8px; }
+  .load-pill { flex: 1; background: var(--surface2); border-radius: 8px; padding: 8px 10px; text-align: center; }
+  .load-pill-val { font-size: 16px; font-weight: 700; font-family: var(--mono); }
+  .load-pill-label { font-size: 10px; color: var(--muted); }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spin { animation: spin 1s linear infinite; display: inline-block; }
+</style>
+</head>
+<body>
+<header class="header">
+  <h1>🖥 Server Vitals &amp; Migration Control</h1>
+  <div class="header-right">
+    <span>Auto-refresh 2s</span>
+    <span class="uptime-badge" id="uptime">up —</span>
+  </div>
+</header>
+
+<div class="grid">
+
+  <!-- CPU Gauge -->
+  <div class="card" style="display:flex;flex-direction:column;align-items:center;">
+    <div class="card-title" style="align-self:flex-start;">CPU Usage</div>
+    <div class="gauge-wrap">
+      <svg class="gauge-svg" width="110" height="110" viewBox="0 0 110 110">
+        <circle class="gauge-bg" cx="55" cy="55" r="46"/>
+        <circle class="gauge-fill" id="cpu-arc" cx="55" cy="55" r="46"
+          stroke-dasharray="289" stroke-dashoffset="289" stroke="var(--accent)"/>
+      </svg>
+      <div class="gauge-text">
+        <div class="gauge-pct" id="cpu-pct">0%</div>
+        <div class="gauge-label">CPU</div>
+      </div>
+    </div>
+    <div id="load-pills" class="load-pills" style="width:100%;margin-top:4px;">
+      <div class="load-pill"><div class="load-pill-val" id="l1">—</div><div class="load-pill-label">1m</div></div>
+      <div class="load-pill"><div class="load-pill-val" id="l5">—</div><div class="load-pill-label">5m</div></div>
+      <div class="load-pill"><div class="load-pill-val" id="l15">—</div><div class="load-pill-label">15m</div></div>
+    </div>
+  </div>
+
+  <!-- RAM -->
+  <div class="card">
+    <div class="card-title">Memory</div>
+    <div style="text-align:center;margin-bottom:12px;">
+      <div style="font-size:28px;font-weight:700;font-family:var(--mono);letter-spacing:-0.03em;" id="ram-pct">0%</div>
+      <div style="font-size:11px;color:var(--muted);" id="ram-label">— / —</div>
+    </div>
+    <div class="bar-wrap">
+      <div class="bar-track" style="height:10px;">
+        <div class="bar-fill accent" id="ram-bar" style="width:0%"></div>
+      </div>
+    </div>
+    <div class="stat-row"><span class="stat-key">Used</span><span class="stat-val" id="ram-used">—</span></div>
+    <div class="stat-row"><span class="stat-key">Free</span><span class="stat-val" id="ram-free">—</span></div>
+    <div class="stat-row"><span class="stat-key">Total</span><span class="stat-val" id="ram-total">—</span></div>
+  </div>
+
+  <!-- Network -->
+  <div class="card">
+    <div class="card-title">Network I/O</div>
+    <div class="net-grid" style="margin-bottom:14px;">
+      <div class="net-card">
+        <div class="net-label">↓ Inbound</div>
+        <div class="net-val" id="net-rx">—<span class="net-unit"> MB/s</span></div>
+      </div>
+      <div class="net-card">
+        <div class="net-label">↑ Outbound</div>
+        <div class="net-val" id="net-tx">—<span class="net-unit"> MB/s</span></div>
+      </div>
+    </div>
+    <div class="stat-row"><span class="stat-key">Total RX</span><span class="stat-val" id="net-rx-total">—</span></div>
+    <div class="stat-row"><span class="stat-key">Total TX</span><span class="stat-val" id="net-tx-total">—</span></div>
+  </div>
+
+  <!-- Disk -->
+  <div class="card grid-wide">
+    <div class="card-title">Disk Usage</div>
+    <div id="disk-bars"></div>
+  </div>
+
+  <!-- Docker -->
+  <div class="card grid-wide">
+    <div class="card-title">Docker Containers <span id="ct-count" style="font-weight:400;color:var(--muted);"></span></div>
+    <div style="overflow-x:auto;">
+      <table class="docker-table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Image</th>
+            <th>State</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="docker-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Migration status -->
+  <div class="card grid-half">
+    <div class="card-title">Migration Status</div>
+    <div id="mig-body">
+      <div style="color:var(--muted);font-size:12px;">No migration status found. Run a script to begin.</div>
+    </div>
+  </div>
+
+  <!-- Controls -->
+  <div class="card">
+    <div class="card-title">Script Controls</div>
+    <div class="script-controls">
+      <div class="btn-group">
+        <button class="btn btn-migrate" id="btn-migrate" onclick="runScript('migrate')">▶ Full Migration</button>
+        <button class="btn btn-profiles" id="btn-profiles" onclick="runScript('profiles')">👤 Profiles Only</button>
+      </div>
+      <div class="btn-group">
+        <button class="btn btn-pause" id="btn-pause" onclick="doAction('pause')">⏸ Pause</button>
+        <button class="btn btn-resume" id="btn-resume" onclick="doAction('resume')">▶ Resume</button>
+        <button class="btn btn-stop" id="btn-stop" onclick="doAction('stop')">⏹ Stop</button>
+      </div>
+      <div class="process-status" id="proc-status">No script running.</div>
+    </div>
+  </div>
+
+  <!-- Live Log -->
+  <div class="card grid-wide">
+    <div class="card-title">Live Log <span id="log-indicator" style="font-weight:400;color:var(--muted);"></span></div>
+    <div class="log-panel" id="log-panel"></div>
+  </div>
+
+</div>
+
+<script>
+  // ── Helpers ──────────────────────────────────────────────────────────────
+
+  function fmtBytes(b, dec = 1) {
+    if (b == null || isNaN(b)) return '—';
+    if (b >= 1e9) return (b / 1e9).toFixed(dec) + ' GB';
+    if (b >= 1e6) return (b / 1e6).toFixed(dec) + ' MB';
+    if (b >= 1e3) return (b / 1e3).toFixed(dec) + ' KB';
+    return b + ' B';
+  }
+
+  function fmtNum(n) {
+    if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+    if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+    return String(n);
+  }
+
+  function fmtUptime(s) {
+    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    if (d > 0) return `up ${d}d ${h}h ${m}m`;
+    if (h > 0) return `up ${h}h ${m}m`;
+    return `up ${m}m`;
+  }
+
+  function fmtDuration(s) {
+    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    if (d > 0) return `${d}d ${h}h`;
+    if (h > 0) return `${h}h ${m}m`;
+    return `${m}m`;
+  }
+
+  function barColor(pct) {
+    if (pct >= 90) return 'red';
+    if (pct >= 75) return 'yellow';
+    return 'green';
+  }
+
+  function gaugeColor(pct) {
+    if (pct >= 90) return 'var(--red)';
+    if (pct >= 70) return 'var(--yellow)';
+    return 'var(--accent)';
+  }
+
+  // ── Vitals rendering ─────────────────────────────────────────────────────
+
+  function renderVitals(v) {
+    // CPU
+    const CIRC = 2 * Math.PI * 46;
+    const arc = document.getElementById('cpu-arc');
+    const offset = CIRC - (v.cpu / 100) * CIRC;
+    arc.style.strokeDashoffset = offset;
+    arc.style.stroke = gaugeColor(v.cpu);
+    document.getElementById('cpu-pct').textContent = v.cpu + '%';
+    document.getElementById('cpu-pct').style.color = gaugeColor(v.cpu);
+
+    // Load
+    document.getElementById('l1').textContent = v.load.l1;
+    document.getElementById('l5').textContent = v.load.l5;
+    document.getElementById('l15').textContent = v.load.l15;
+
+    // RAM
+    const ramPct = v.ram.pct;
+    document.getElementById('ram-pct').textContent = ramPct + '%';
+    document.getElementById('ram-label').textContent = `${fmtBytes(v.ram.used)} / ${fmtBytes(v.ram.total)}`;
+    const ramBar = document.getElementById('ram-bar');
+    ramBar.style.width = ramPct + '%';
+    ramBar.className = `bar-fill ${barColor(ramPct)}`;
+    document.getElementById('ram-used').textContent = fmtBytes(v.ram.used);
+    document.getElementById('ram-free').textContent = fmtBytes(v.ram.free);
+    document.getElementById('ram-total').textContent = fmtBytes(v.ram.total);
+
+    // Network
+    const rxMB = (v.net.rxBps / 1e6).toFixed(2);
+    const txMB = (v.net.txBps / 1e6).toFixed(2);
+    document.getElementById('net-rx').innerHTML = `${rxMB}<span class="net-unit"> MB/s</span>`;
+    document.getElementById('net-tx').innerHTML = `${txMB}<span class="net-unit"> MB/s</span>`;
+
+    // Disk
+    const diskEl = document.getElementById('disk-bars');
+    diskEl.innerHTML = v.disk.map(d => `
+      <div class="bar-wrap">
+        <div class="bar-label">
+          <span>${d.mount}</span>
+          <span>${d.used} GB used / ${d.total} GB total</span>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill ${barColor(d.pct)}" style="width:${d.pct}%"></div>
+        </div>
+        <div style="font-size:10px;color:var(--muted);margin-top:2px;">${d.free} GB free — ${d.pct}% used</div>
+      </div>
+    `).join('');
+
+    // Uptime
+    document.getElementById('uptime').textContent = fmtUptime(v.uptimeSeconds);
+  }
+
+  // ── Docker rendering ─────────────────────────────────────────────────────
+
+  function renderDocker(containers) {
+    document.getElementById('ct-count').textContent = `(${containers.length})`;
+    const tbody = document.getElementById('docker-tbody');
+    if (!containers.length) {
+      tbody.innerHTML = '<tr><td colspan="4" style="color:var(--muted);text-align:center;padding:16px;">No containers found</td></tr>';
+      return;
+    }
+    tbody.innerHTML = containers.map(c => {
+      const stateClass = c.state === 'running' ? 'running' : c.state === 'exited' ? 'exited' : c.state || 'created';
+      return `<tr>
+        <td><span class="ct-name">${c.name}</span></td>
+        <td><span class="ct-image" title="${c.image}">${c.image}</span></td>
+        <td><span class="badge badge-${stateClass}">${c.state}</span></td>
+        <td style="color:var(--muted);font-size:11px;">${c.status}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  // ── Migration rendering ──────────────────────────────────────────────────
+
+  function renderMigration(m) {
+    if (!m || m.phase === 'idle') {
+      document.getElementById('mig-body').innerHTML = '<div style="color:var(--muted);font-size:12px;">No migration in progress.</div>';
+      return;
+    }
+
+    const phaseColor = { running: 'var(--green)', paused: 'var(--yellow)', done: 'var(--accent2)', events: 'var(--green)', profiles: 'var(--cyan)', error: 'var(--red)' };
+    const pct = m.eventsEstimatedTotal > 0 ? ((m.eventsInserted / m.eventsEstimatedTotal) * 100).toFixed(2) : '0.00';
+    const color = phaseColor[m.phase] || 'var(--muted)';
+
+    document.getElementById('mig-body').innerHTML = `
+      <div style="margin-bottom:10px;display:flex;align-items:center;gap:8px;">
+        <span style="color:${color};font-weight:600;font-size:13px;">${m.phase?.toUpperCase()}</span>
+        ${m.currentMonth ? `<span style="color:var(--muted);font-size:11px;">→ ${m.currentMonth}</span>` : ''}
+        ${m.pauseReason ? `<span style="color:var(--yellow);font-size:11px;">(${m.pauseReason})</span>` : ''}
+      </div>
+      <div class="bar-wrap">
+        <div class="bar-label"><span>Overall</span><span>${pct}%</span></div>
+        <div class="bar-track" style="height:8px;">
+          <div class="bar-fill accent" style="width:${pct}%"></div>
+        </div>
+      </div>
+      <div class="mig-stat" style="margin-top:10px;"><span class="mig-stat-label">Events inserted</span><span class="mig-stat-val">${fmtNum(m.eventsInserted)}</span></div>
+      <div class="mig-stat"><span class="mig-stat-label">Profiles</span><span class="mig-stat-val">${fmtNum(m.profilesInserted)}</span></div>
+      <div class="mig-stat"><span class="mig-stat-label">Speed</span><span class="mig-stat-val">${fmtNum(m.eventsPerSec)}/s</span></div>
+      <div class="mig-stat"><span class="mig-stat-label">Months done</span><span class="mig-stat-val">${m.monthsComplete}/${m.monthsTotal}</span></div>
+      <div class="mig-stat"><span class="mig-stat-label">Disk free</span><span class="mig-stat-val" style="color:${m.diskFreeGB < 30 ? 'var(--red)' : 'inherit'}">${m.diskFreeGB} GB</span></div>
+      ${m.etaISO ? `<div class="mig-stat"><span class="mig-stat-label">ETA</span><span class="mig-stat-val">${fmtDuration(Math.floor((new Date(m.etaISO) - Date.now()) / 1000))}</span></div>` : ''}
+      <div class="mig-stat"><span class="mig-stat-label">Elapsed</span><span class="mig-stat-val">${fmtDuration(m.elapsedSeconds)}</span></div>
+    `;
+  }
+
+  // ── Script controls ──────────────────────────────────────────────────────
+
+  let _running = false;
+  let _autoScroll = true;
+  const logEl = document.getElementById('log-panel');
+  logEl.addEventListener('scroll', () => {
+    _autoScroll = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 40;
+  });
+
+  function updateControlState(running, script) {
+    _running = running;
+    document.getElementById('btn-migrate').disabled = running;
+    document.getElementById('btn-profiles').disabled = running;
+    document.getElementById('btn-stop').disabled = !running;
+    document.getElementById('proc-status').innerHTML = running
+      ? `<span class="spin">⟳</span> Running: <strong>${script}</strong>`
+      : 'No script running.';
+  }
+
+  async function runScript(script) {
+    if (_running) return;
+    const ok = confirm(`Start "${script}" migration script?`);
+    if (!ok) return;
+    const res = await fetch('/api/script/run', { method: 'POST', body: JSON.stringify({ script }), headers: { 'Content-Type': 'application/json' } });
+    const d = await res.json();
+    if (!d.ok) alert('Error: ' + d.error);
+    else updateControlState(true, script);
+  }
+
+  async function doAction(action) {
+    const url = action === 'stop' ? '/api/script/stop' : `/api/script/${action}`;
+    const res = await fetch(url, { method: 'POST' });
+    const d = await res.json();
+    if (action === 'stop') updateControlState(false, null);
+    if (!d.ok) alert('Error: ' + (d.error || 'unknown'));
+  }
+
+  // ── SSE log stream ───────────────────────────────────────────────────────
+
+  function appendLog(msg, ts) {
+    const el = document.createElement('div');
+    el.className = 'log-line';
+    const time = ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+    const cls = /error|fail|✗/i.test(msg) ? 'err' : /warn|⚠/i.test(msg) ? 'warn' : '';
+    el.innerHTML = `<span class="log-ts">${time}</span><span class="log-msg ${cls}">${msg.replace(/</g,'&lt;')}</span>`;
+    logEl.appendChild(el);
+    while (logEl.children.length > 200) logEl.removeChild(logEl.firstChild);
+    if (_autoScroll) logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function connectSSE() {
+    const es = new EventSource('/api/logs');
+    es.addEventListener('log', e => {
+      const d = JSON.parse(e.data);
+      appendLog(d.msg, d.ts);
+      document.getElementById('log-indicator').textContent = 'live';
+    });
+    es.addEventListener('exit', e => {
+      const d = JSON.parse(e.data);
+      appendLog(d.msg, new Date().toISOString());
+      updateControlState(false, null);
+    });
+    es.addEventListener('started', e => {
+      const d = JSON.parse(e.data);
+      updateControlState(true, d.script);
+    });
+    es.onerror = () => {
+      document.getElementById('log-indicator').textContent = 'reconnecting…';
+      setTimeout(connectSSE, 3000);
+      es.close();
+    };
+  }
+
+  // ── Poll loop ────────────────────────────────────────────────────────────
+
+  async function fetchAll() {
+    const [vitals, docker, migration, scriptState] = await Promise.allSettled([
+      fetch('/api/vitals').then(r => r.json()),
+      fetch('/api/docker').then(r => r.json()),
+      fetch('/api/migration').then(r => r.json()),
+      fetch('/api/script').then(r => r.json()),
+    ]);
+
+    if (vitals.status === 'fulfilled') renderVitals(vitals.value);
+    if (docker.status === 'fulfilled') renderDocker(docker.value);
+    if (migration.status === 'fulfilled') renderMigration(migration.value);
+    if (scriptState.status === 'fulfilled') {
+      const s = scriptState.value;
+      updateControlState(s.running, s.script);
+      // Load historical logs on first connect (before SSE catches up)
+      if (!_ssePrimed && s.logs?.length) {
+        for (const msg of s.logs) appendLog(msg, null);
+        _ssePrimed = true;
+      }
+    }
+  }
+
+  let _ssePrimed = false;
+  connectSSE();
+  fetchAll();
+  setInterval(fetchAll, 2000);
+</script>
+</body>
+</html>
